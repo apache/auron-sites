@@ -124,11 +124,25 @@ CREATE TABLE users (
   'properties.bootstrap.servers' = 'localhost:9092',
   'properties.group.id' = 'auron-demo',
   'scan.startup.mode' = 'EARLIEST',
+  'buffer.size' = '1',
   'format' = 'json'
 );
 
 SELECT name, age + 1 AS next_age FROM users WHERE age > 20;
 ```
+
+To try this query on a topic with only a few records, also set `flink.auron.batchSize: 1` in `flink-conf.yaml` and restart. Otherwise the query shows no rows, as explained below.
+
+### Topics with little traffic
+
+By default, records are held back until there are thousands of them, and there is no time limit. On a topic with little traffic, results can be delayed for as long as it takes to collect that many records. There are two buffers, and both need to be small:
+
+- `buffer.size`, a table option: the number of records the source reads before it processes them.
+- `flink.auron.batchSize`, set in `flink-conf.yaml`: the number of rows Auron collects before it returns them to Flink. It applies to all native operators in the cluster.
+
+Setting only `buffer.size` does not help. Small batches are less efficient, so keep the defaults for topics with a lot of traffic.
+
+### Options
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -136,15 +150,15 @@ SELECT name, age + 1 AS next_age FROM users WHERE age > 20;
 | `properties.bootstrap.servers` | Yes | - | Kafka brokers. |
 | `properties.group.id` | Yes | - | Consumer group. |
 | `format` | Yes | - | `json` or `protobuf`. |
-| `scan.startup.mode` | No | `GROUP_OFFSET` | `GROUP_OFFSET`, `EARLIEST`, or `LATEST`. The values differ from those of Flink's Kafka connector. |
-| `buffer.size` | No | `3000` | Number of records in a batch. The source waits until a batch is full, so use a smaller value for topics with little traffic. |
+| `scan.startup.mode` | No | `GROUP_OFFSET` | `GROUP_OFFSET`, `EARLIEST`, or `LATEST`. The values differ from those of Flink's Kafka connector. With `GROUP_OFFSET`, a consumer group that has no committed offsets starts at the end of the topic. Set `properties.auto.offset.reset` to `earliest` to start at the beginning instead. |
+| `buffer.size` | No | `3000` | Number of records in a batch. The source waits until a batch is full. See [Topics with little traffic](#topics-with-little-traffic). |
 | `partition.discovery.interval.ms` | No | `300000` | How often to look for new partitions. Zero or a negative value turns discovery off. |
 | `nested.cols.field.mapping` | No | `{}` | JSON object that maps a table column to a nested field, for example `{"city":"address.city"}`. |
 | `pb.desc.filename` | For `protobuf` | - | Name of the Protobuf descriptor file. The file must be on the job's classpath. |
 | `pb.root.message` | For `protobuf` | - | Name of the root message. |
 | `pb.skip.fields` | No | - | Comma-separated Protobuf fields to skip. |
 
-Other `properties.*` options are passed to [librdkafka](https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md), not to the Java Kafka client. Options that Auron does not recognize are ignored.
+Other `properties.*` options are passed to [librdkafka](https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md), which reads the records, and to a Java Kafka client, which looks up the partitions. Use values that both accept. Options that Auron does not recognize are ignored, including `properties.sasl.jaas.config`.
 
 ## Configuration
 
@@ -153,6 +167,7 @@ Set these options in Flink's configuration file, `flink-conf.yaml`, and restart 
 | Option | Default | Description |
 | --- | --- | --- |
 | `flink.auron.native.memory.size` | `268435456` (256 MiB) | Native memory size in bytes. |
+| `flink.auron.batchSize` | `10000` | Target number of rows in a native batch. See [Topics with little traffic](#topics-with-little-traffic). |
 | `flink.auron.failback.flink.engine.enabled` | `true` | Run a Calc on Flink when Auron does not support it. If `false`, the query fails instead. |
 | `flink.auron.input.batch.statistics.enable` | `false` | Collect extra metrics about input batches. |
 
@@ -163,4 +178,7 @@ To find out whether a query is supported, set `flink.auron.failback.flink.engine
 - Comparing a `DECIMAL` column with an integer using `>`, `>=`, `<`, or `<=`, as in `price > 1`, fails when the job runs. Turning on fallback does not help, because the Calc is accepted during planning.
 - A Calc that passes on a `PROCTIME()` column fails when the job runs, also with fallback on.
 - Stopping a job with a savepoint can hang when it uses the `auron-kafka` source ([#2318](https://github.com/apache/auron/issues/2318)). Regular checkpoints and savepoints that do not stop the job are not affected by this issue.
+- The parallelism of the `auron-kafka` source must not be higher than the number of partitions. Otherwise the job fails with `No partitions found for topic`.
+- The `auron-kafka` source cannot connect to brokers that require TLS or SASL.
+- The `auron-kafka` source cannot read records compressed with zstd. The job keeps running and logs errors, but returns no rows.
 - There is no native Kafka sink. Use Flink's own connectors to write results.
