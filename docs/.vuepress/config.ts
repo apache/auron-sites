@@ -33,6 +33,7 @@ const sidebar: SidebarOptions = [
     prefix: 'documents',
     children: [
       '/documents/getting-started',
+      '/documents/flink-getting-started',
       '/documents/configuration',
       '/documents/spark-memory-management',
       '/documents/benchmarks'
@@ -72,6 +73,7 @@ const navbar: NavbarOptions = [
   { text: 'Introduction', link: '/introduction' },
   { text: 'Documentations', children: [
     { text: 'Getting Started', link: '/documents/getting-started' },
+    { text: 'Getting Started with Flink', link: '/documents/flink-getting-started' },
     { text: 'Configuration', link: '/documents/configuration' },
     { text: 'Spark Memory Management', link: '/documents/spark-memory-management' },
     { text: 'Benchmarks', link: '/documents/benchmarks' },
